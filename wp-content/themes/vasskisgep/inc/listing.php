@@ -28,6 +28,8 @@ class Listing {
     }
 
     function __construct(){
+        add_filter('woocommerce_get_catalog_ordering_args', [$this, 'discount_ordering'], 20, 3);
+        add_action('woocommerce_after_product_object_save', [__CLASS__, 'store_discount']);
         // A Termékek oldal régi (iu-woocommerce/filter + [products]) tartalma helyett az új lista.
         add_filter('the_content', [$this, 'replace_legacy_shop_content'], 1);
         add_action('template_redirect', [$this, 'endpoint'], 5);
@@ -131,6 +133,36 @@ class Listing {
         $atts = $shortcode->get_attributes();
         if (isset($atts['class']) && $atts['class'] === 'mainquery') self::$total = (int)$results->total;
         return $results;
+    }
+
+    /* ---------- „Legnagyobb kedvezmény” rendezés (Dávid, 2026-12-01) ---------- */
+
+    const DISCOUNT = '_vk_discount';
+
+    /** A termék kedvezménye százalékban (változatosnál a legnagyobb); 0, ha nincs akció. */
+    static function discount_percent($product){
+        if (!$product) return 0;
+        $ids = $product->is_type('variable') ? $product->get_children() : [ $product->get_id() ];
+        $best = 0;
+        foreach($ids as $id){
+            $p = $id === $product->get_id() ? $product : wc_get_product($id);
+            if (!$p || !$p->is_on_sale('edit')) continue;
+            $regular = (float)$p->get_regular_price('edit');
+            $sale = (float)$p->get_sale_price('edit');
+            if ($regular > 0 && $sale > 0 && $sale < $regular) $best = max($best, (int)round(($regular - $sale) / $regular * 100));
+        }
+        return $best;
+    }
+
+    static function store_discount($product){
+        if (!$product instanceof \WC_Product) return;
+        $target = $product->is_type('variation') ? wc_get_product($product->get_parent_id()) : $product;
+        if ($target) update_post_meta($target->get_id(), self::DISCOUNT, self::discount_percent($target));
+    }
+
+    function discount_ordering($args, $orderby = '', $order = ''){
+        if ($orderby !== 'discount') return $args;
+        return [ 'orderby' => [ 'meta_value_num' => 'DESC', 'date' => 'DESC' ], 'order' => 'DESC', 'meta_key' => self::DISCOUNT ];
     }
 
     /* ---------- AJAX: ugyanarra az URL-re, vk_listing=results|count ---------- */

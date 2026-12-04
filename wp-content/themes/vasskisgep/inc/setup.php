@@ -88,6 +88,7 @@ class Setup {
         69 => 'promo_and_cedrus_blowers',
         70 => 'search_visible',
         71 => 'cofidis_certs',
+        72 => 'discount_meta',
     ];
 
     /**
@@ -2597,6 +2598,19 @@ class Setup {
         update_option('woocommerce_'.Cofidis::ID.'_settings', $settings);
         $this->log[] = 'Cofidis: konstrukciók: 961, 950, 952, 954, 959.';
         $this->cofidis_info_page();
+    }
+
+    /** 72. A „Legnagyobb kedvezmény” rendezéshez minden termék kedvezmény-százaléka (Listing::DISCOUNT; Dávid, 2026-12-01). */
+    function discount_meta(){
+        $n = 0; $on = 0;
+        foreach(get_posts([ 'post_type' => 'product', 'post_status' => 'any', 'numberposts' => -1, 'fields' => 'ids' ]) as $id){
+            $p = wc_get_product($id);
+            if (!$p) continue;
+            $d = Listing::discount_percent($p);
+            update_post_meta($id, Listing::DISCOUNT, $d);
+            $n++; if ($d > 0) $on++;
+        }
+        $this->log[] = 'Kedvezmény-százalék: '.$n.' termék ('.$on.' akciós).';
     }
 
     function apple_pay_domain(){

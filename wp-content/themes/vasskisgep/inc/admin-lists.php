@@ -67,6 +67,11 @@ class AdminLists {
         });
         // Termék szerkesztése: kereső a kategória-listában (Dávid, 2026-11-10).
         add_action('admin_footer-post.php', [$this, 'category_search_script']);
+        // Kapcsolódó termékek (keresztértékesítés) és ajánlott termékek sorrendje húzással (Dávid, 2026-11-28: a régi
+        // webshopban a kártyák jobbra-balra húzhatók voltak). A webshop a mentett sorrendben mutatja őket.
+        add_action('admin_enqueue_scripts', function(){ $s = function_exists('get_current_screen') ? get_current_screen() : null; if ($s && $s->id === 'product') wp_enqueue_script('jquery-ui-sortable'); });
+        add_action('admin_footer-post.php', [$this, 'linked_products_sort_script']);
+        add_action('admin_footer-post-new.php', [$this, 'linked_products_sort_script']);
         add_action('admin_footer-post-new.php', [$this, 'category_search_script']);
         add_action('edit_form_top', [$this, 'back_button']);
     }
@@ -443,6 +448,45 @@ class AdminLists {
         }
         MegaMenu::flush();
         Shop::flush_block_cache();
+    }
+
+    /* ---------- Termék szerkesztése: kapcsolódó termékek sorrendje ---------- */
+
+    function linked_products_sort_script(){
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+        if (!$screen || $screen->id !== 'product') return;
+        ?>
+        <style>
+            #crosssell_ids + .select2 .select2-selection__choice, #upsell_ids + .select2 .select2-selection__choice { cursor: move; }
+            .vk-sort-hint { display: block; color: #646970; font-size: 12px; margin-top: 4px; }
+        </style>
+        <script>
+        jQuery(function($){
+            if (!$.fn.sortable) return;
+            function sortable($select){
+                var $box = $select.next('.select2-container').find('ul.select2-selection__rendered');
+                if (!$box.length || $box.data('vkSortable')) return;
+                $box.data('vkSortable', 1).sortable({
+                    items: 'li.select2-selection__choice', tolerance: 'pointer', containment: 'parent',
+                    stop: function(){
+                        // Az <option>-ök sorrendje = a mentett sorrend (az űrlap ebben a sorrendben küldi).
+                        $box.find('li.select2-selection__choice').each(function(){
+                            var data = $(this).data('data') || {}, id = data.id, title = $.trim($(this).attr('title') || $(this).text().replace(/^×/, ''));
+                            var $opt = id ? $select.find('option[value="' + id + '"]') : $select.find('option').filter(function(){ return $.trim($(this).text()) === title; });
+                            if ($opt.length) $select.append($opt.first());
+                        });
+                    }
+                });
+                if (!$select.parent().find('.vk-sort-hint').length) $select.parent().append('<span class="vk-sort-hint">A sorrend húzással állítható; a termékoldalon ebben a sorrendben jelennek meg.</span>');
+            }
+            function init(){ sortable($('#crosssell_ids')); sortable($('#upsell_ids')); }
+            init();
+            $(document.body).on('wc-enhanced-select-init', init);
+            $('#crosssell_ids, #upsell_ids').on('change', function(){ var $s = $(this); setTimeout(function(){ $s.next('.select2-container').find('ul.select2-selection__rendered').data('vkSortable', 0); sortable($s); }, 50); });
+            setTimeout(init, 800);
+        });
+        </script>
+        <?php
     }
 
     /* ---------- Termék szerkesztése: kategória-kereső ---------- */

@@ -151,6 +151,24 @@
 		}).fail(function(){ $btn.prop('disabled', false); });
 	});
 
+	// Görgetéskor magától tölti a következő oldalt, amint a „Továbbiak mutatása” gomb a képernyő közelébe ér
+	// (Dávid, 2026-12-04: sokan nem vették észre a gombot). A gomb tartaléknak megmarad.
+	if ('IntersectionObserver' in window){
+		const io = new IntersectionObserver(function(entries){
+			entries.forEach(function(entry){
+				if (!entry.isIntersecting) return;
+				const $btn = $(entry.target);
+				if ($btn.prop('disabled') || $btn.closest('.vk-more').prop('hidden') || !$btn.is(':visible')) return;
+				$btn.trigger('click');
+			});
+		}, { rootMargin: '0px 0px 400px 0px' });
+		const watch = function(){ document.querySelectorAll('.vk-more-btn').forEach(function(el){ if (!el.vkWatched){ el.vkWatched = true; io.observe(el); } }); };
+		$(watch);
+		$(document).on('vk:listing-updated', watch);
+		// Betöltés után újra figyeli (ha a gomb még mindig látszik, a következő oldal is jön).
+		$(document).ajaxComplete(function(){ setTimeout(function(){ document.querySelectorAll('.vk-more-btn').forEach(function(el){ io.unobserve(el); io.observe(el); }); }, 300); });
+	}
+
 	// Mobilon a részletes szűrés lenyitható.
 	$(document).on('click', '.vk-side-toggle', function(){
 		$(this).closest('.vk-filter-side').toggleClass('vk-open');

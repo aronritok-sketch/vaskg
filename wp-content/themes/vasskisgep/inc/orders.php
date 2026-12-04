@@ -49,9 +49,10 @@ class Orders {
             if ($key === 'order_status') $label = 'Státusz';
             $out[$key] = $label;
             if ($key === 'order_status') $out['vk_notify'] = 'Értesítés';
-            if ($key === 'order_number') $out['vk_items'] = 'Termékek';
+            if ($key === 'order_number'){ $out['vk_items'] = 'Termékek'; $out['vk_shipping'] = 'Szállítás'; }
         }
         if (!isset($out['vk_items'])) $out['vk_items'] = 'Termékek';
+        if (!isset($out['vk_shipping'])) $out['vk_shipping'] = 'Szállítás';
         return $out;
     }
 
@@ -63,6 +64,21 @@ class Orders {
         if ($column === 'vk_notify'){
             $id = $order instanceof \WC_Order ? $order->get_id() : (int)$order;
             echo '<span class="no-link"><label class="vk-notify-wrap" title="A vásárló e-mailt kap a státusz változásáról"><input type="checkbox" class="vk-notify" data-order="'.(int)$id.'" checked> vásárló</label></span>';
+            return;
+        }
+        if ($column === 'vk_shipping'){
+            // Szállítási mód a listában (Dávid, 2026-12-01: a régi webshop is mutatta): személyes átvétel, házhoz, csomagpont.
+            $order = $order instanceof \WC_Order ? $order : wc_get_order($order);
+            if (!$order) return;
+            $labels = [];
+            foreach($order->get_shipping_methods() as $m){
+                $method = (string)$m->get_method_id();
+                $kind = $method === 'local_pickup' || $method === 'pickup_location' ? 'pickup' : ($method === GlsPoint::METHOD ? 'point' : 'home');
+                $labels[] = '<span class="vk-ship vk-ship-'.$kind.'">'.esc_html($m->get_name()).'</span>';
+            }
+            $point = GlsPoint::order_point($order);
+            if ($point) $labels[] = '<small>'.esc_html($point['name'].', '.$point['city']).'</small>';
+            echo $labels ? implode('<br>', $labels) : '<span class="na">–</span>';
             return;
         }
         if ($column !== 'vk_items') return;
@@ -219,6 +235,12 @@ class Orders {
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
         if (!$screen || !in_array($screen->id, [ 'woocommerce_page_wc-orders', 'edit-shop_order', 'shop_order' ], true)) return;
         echo '<style>
+            /* Szállítási mód a rendeléslistában. */
+            .column-vk_shipping { width: 11rem; }
+            .vk-ship { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; line-height: 1.6; background: #f0f0f1; }
+            .vk-ship-pickup { background: #e7f2e8; color: #1e6a2e; }
+            .vk-ship-point { background: #fcf0e3; color: #8a4b00; }
+            .vk-ship-home { background: #e7f0f8; color: #1d4f7a; }
             /* Rendelés szerkesztése: nagyobb kép és betű, bruttó oszlopok (ügyfélkérés, 2026-11). */
             #woocommerce-order-items .woocommerce_order_items td, #woocommerce-order-items .woocommerce_order_items th { font-size: 14.5px; }
             #woocommerce-order-items .woocommerce_order_items td.thumb { width: 84px; }

@@ -87,7 +87,7 @@
 
 			$view = isset($_COOKIE['iu-woocommerce-list-view']) && $_COOKIE['iu-woocommerce-list-view'] === 'list' ? 'list' : 'grid';
 			$orderby = $L::param('orderby') ?: $L::default_orderby();
-			$sorts = [ '' => 'Alapértelmezett', 'popularity' => 'Népszerűség', 'date' => 'Legújabb', 'price' => 'Ár szerint növekvő', 'price-desc' => 'Ár szerint csökkenő' ];
+			$sorts = [ '' => 'Alapértelmezett', 'popularity' => 'Népszerűség', 'date' => 'Legújabb', 'price' => 'Ár szerint növekvő', 'price-desc' => 'Ár szerint csökkenő', 'discount' => 'Legnagyobb kedvezmény' ];
 			// Kategóriában az ár szerint növekvő az alapértelmezett, a kirakat-sorrend ott nem választható.
 			if ($L::default_orderby() !== '') unset($sorts['']);
 			$sort_html = '';
