@@ -240,6 +240,8 @@ class MigrationData {
                 'persistent_cart_items' => is_array($cart) && isset($cart['cart']) ? count((array)$cart['cart']) : 0,
                 'hash_kind' => strpos($u->user_pass, '$wp$') === 0 ? 'wp-bcrypt' : (strpos($u->user_pass, '$P$') === 0 ? 'phpass' : (strpos($u->user_pass, '$2y$') === 0 ? 'bcrypt' : 'egyéb')) ];
         }
+        if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'forms') return Forms::diagnose();
+        if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'mailsrc') return self::mail_sources();
         if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'seo'){
             $robots = function_exists('wp_robots') ? (array)apply_filters('wp_robots', []) : [];
             return [ 'blog_public' => (string)get_option('blog_public'), 'front_robots' => $robots, 'home' => home_url('/'), 'sitemap' => home_url('/wp-sitemap.xml') ];
@@ -373,6 +375,37 @@ class MigrationData {
     }
 
     /** Régi és új kategóriafa termékszámokkal (diag=oldcats) – a tartozék-kategóriák finomításához (Dávid, 2026-11-09). */
+    /**
+     * Honnan jöhetnek a „Visszahívást kérnek a honlapról.” levelek (2026-12-07)? A régi Joomla maradványait keresi
+     * a webhely mappájában és mellette (csak útvonal és fájlnév, tartalom nem), plusz a bekapcsolt bővítmények.
+     */
+    static function mail_sources(){
+        $roots = array_unique([ untrailingslashit(ABSPATH), dirname(untrailingslashit(ABSPATH)) ]);
+        $found = []; $hits = []; $start = microtime(true);
+        foreach($roots as $root){
+            $it = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+                function($f){ return !in_array($f->getFilename(), ['wp-content', 'wp-includes', 'wp-admin', 'node_modules', '.git', 'logs', 'mail', 'tmp', 'cache'], true); }
+            ), \RecursiveIteratorIterator::SELF_FIRST);
+            $it->setMaxDepth(3);
+            try {
+                foreach($it as $f){
+                    if (microtime(true) - $start > 20) break 2;
+                    $name = $f->getFilename();
+                    if ($f->isFile() && $name === 'configuration.php' && is_dir($f->getPath().'/administrator')) $found[] = str_replace($roots[1] ?? '', '…', $f->getPath());
+                    if ($f->isFile() && preg_match('~\.(php|ini)$~', $name) && $f->getSize() < 400000 && count($hits) < 20){
+                        $c = @file_get_contents($f->getPathname());
+                        if ($c !== false && (strpos($c, 'kérnek a honlapról') !== false || strpos($c, 'k\u00e9rnek a honlapr') !== false)) $hits[] = str_replace($roots[1] ?? '', '…', $f->getPathname());
+                    }
+                }
+            } catch (\Throwable $e){ $found[] = 'hiba: '.$e->getMessage(); }
+        }
+        return [ 'roots' => array_map(function($r) use ($roots){ return str_replace($roots[1] ?? '', '…', $r); }, $roots),
+            'joomla' => array_values(array_unique($found)), 'text_hits' => $hits,
+            'plugins' => (array)get_option('active_plugins', []), 'mu' => array_keys(get_mu_plugins()),
+            'seconds' => round(microtime(true) - $start, 1) ];
+    }
+
     static function oldcats(){
         global $wpdb;
         $out = [ 'old' => [], 'new' => [] ];

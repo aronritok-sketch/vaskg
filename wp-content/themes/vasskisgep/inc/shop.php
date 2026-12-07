@@ -80,6 +80,8 @@ class Shop {
         // A design szerinti kereső felirat (a keretrendszer blokkjában fix szöveg).
         add_filter('render_block_iu-woocommerce/search', function($content){ return str_replace('placeholder="Termékek keresése..."', 'placeholder="Keresés..."', $content); });
         add_filter('render_block_iu/breadcrumbs', [$this, 'term_breadcrumbs'], 10, 2);
+        // A keretrendszer morzsamenüjének schema-jelölése hibás (Search Console, 2026-11-28: „Érvénytelen objektumtípus az itemListElement mezőben”).
+        add_filter('render_block_iu/breadcrumbs', [$this, 'breadcrumb_schema'], 30);
 
         // Kosár / pénztár apróságok.
         add_filter('woocommerce_cart_item_thumbnail', [$this, 'cart_thumbnail'], 10, 3);
@@ -302,6 +304,27 @@ class Shop {
         }
         if (is_tax('product_tag') && !wp_doing_ajax()) $out['tag'] = $queried->slug;
         return $out;
+    }
+
+    /**
+     * Érvényes BreadcrumbList: a ListItem elemekből hiányzott az itemscope, a név, a hivatkozás és a sorszám, ezért a
+     * Google szövegnek látta őket. A látható markup marad (a <meta> elemek nem jelennek meg).
+     */
+    function breadcrumb_schema($content){
+        if (strpos($content, 'schema.org/BreadcrumbList') === false) return $content;
+        $pos = 0;
+        $meta = function($name) use (&$pos){
+            $pos++;
+            $text = trim(html_entity_decode(wp_strip_all_tags($name), ENT_QUOTES, 'UTF-8'));
+            return '<meta itemprop="name" content="'.esc_attr($text).'"><meta itemprop="position" content="'.$pos.'">';
+        };
+        $content = preg_replace_callback('~<span itemprop="itemListElement" itemtype="https?://schema\.org/ListItem">(\s*)<a href="([^"]*)">(.*?)</a>(\s*)</span>~s', function($m) use ($meta){
+            return '<span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'.$m[1].'<a itemprop="item" href="'.$m[2].'">'.$m[3].'</a>'.$meta($m[3]).$m[4].'</span>';
+        }, $content);
+        $content = preg_replace_callback('~<span class="iu-breadcrumbs-current">(.*?)</span>~s', function($m) use ($meta){
+            return '<span class="iu-breadcrumbs-current" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">'.$m[1].$meta($m[1]).'</span>';
+        }, $content, 1);
+        return str_replace('itemtype="http://schema.org/BreadcrumbList"', 'itemtype="https://schema.org/BreadcrumbList"', $content);
     }
 
     /** A keretrendszer morzsamenüje a márka- és címkeoldalt nem ismeri, a kategóriaoldalon nem zárja le a markupot. */
