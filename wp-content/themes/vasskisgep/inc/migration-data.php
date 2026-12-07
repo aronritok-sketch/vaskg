@@ -242,6 +242,7 @@ class MigrationData {
         }
         if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'forms') return Forms::diagnose();
         if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'mailsrc') return self::mail_sources();
+        if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'snippets') return self::snippets();
         if ($request instanceof \WP_REST_Request && $request->get_param('diag') === 'seo'){
             $robots = function_exists('wp_robots') ? (array)apply_filters('wp_robots', []) : [];
             return [ 'blog_public' => (string)get_option('blog_public'), 'front_robots' => $robots, 'home' => home_url('/'), 'sitemap' => home_url('/wp-sitemap.xml') ];
@@ -404,6 +405,32 @@ class MigrationData {
             'joomla' => array_values(array_unique($found)), 'text_hits' => $hits,
             'plugins' => (array)get_option('active_plugins', []), 'mu' => array_keys(get_mu_plugins()),
             'seconds' => round(microtime(true) - $start, 1) ];
+    }
+
+    /** A Code Snippets bővítmény kódrészletei (név, állapot, horgok, hogy levelet küld-e) – a kód nem kerül ki, csak 400 karakter a levélküldés körül. */
+    static function snippets(){
+        global $wpdb;
+        $table = $wpdb->prefix.'snippets';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) return [ 'table' => false ];
+        $out = [];
+        foreach((array)$wpdb->get_results("SELECT id, name, active, scope, modified, code FROM `$table` ORDER BY id", ARRAY_A) as $r){
+            $code = (string)$r['code'];
+            preg_match_all('~add_(?:action|filter)\(\s*[\'"]([^\'"]+)~', $code, $hooks);
+            $row = [ 'id' => (int)$r['id'], 'name' => $r['name'], 'active' => (int)$r['active'], 'scope' => $r['scope'], 'modified' => $r['modified'],
+                'length' => strlen($code), 'hooks' => array_values(array_unique($hooks[1])), 'mail' => (bool)preg_match('~wp_mail|mail\(~', $code),
+                'callback_text' => strpos($code, 'honlapr') !== false ];
+            if ($row['callback_text'] || $row['mail']){
+                $p = strpos($code, 'honlapr'); if ($p === false) $p = (int)strpos($code, 'mail(');
+                $row['excerpt'] = mb_substr(substr($code, max(0, $p - 1200), 2400), 0, 2400);
+            }
+            $out[] = $row;
+        }
+        $log = [];
+        $ft = $wpdb->prefix.'fsmpt_email_logs';
+        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $ft)) === $ft){
+            $log = $wpdb->get_results("SELECT created_at, subject, status FROM `$ft` WHERE subject LIKE '%honlapr%' OR subject LIKE '%Visszahív%' ORDER BY id DESC LIMIT 40", ARRAY_A);
+        }
+        return [ 'table' => true, 'snippets' => $out, 'smtp_log' => $log ];
     }
 
     static function oldcats(){
