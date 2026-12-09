@@ -1,6 +1,6 @@
 # Vass Kisgép – egyedi kérések (plusz fejlesztések)
 
-> Élő lista (Áron, 2026-11-20): minden új egyedi kérés ide kerül, amikor elkészül vagy beérkezik. Utolsó frissítés: 2026-12-04.
+> Élő lista (Áron, 2026-11-20): minden új egyedi kérés ide kerül, amikor elkészül vagy beérkezik. Utolsó frissítés: 2026-12-09.
 
 Csak azok a tételek, amik **nem voltak a régi Joomla-boltban**, **nem javítások**, hanem az ügyfél (Dávid, Dani) **külön kérései**. Forrás: a vasskisgep téma változásnaplója (1.0.8–1.0.74) és az ügyfélkörök.
 
@@ -56,6 +56,7 @@ A **Méret** oszlop: **K** = kicsi (néhány óra), **K-K** = közepes (fél–e
 | 32 | Google értékelések csúszka (API-kulcs kell hozzá) | 11-06, 1.0.13 | K |
 | 33 | „Szállítás és fizetés” oldal az ÁSZF-ből (VirtualJog), óránként frissül | 11-06, 1.0.22 | K |
 | 34 | Barion-összehangolás: Számlázz.hu fizetési mód és teljesítés, sikeres / sikertelen jelölés a rendelésnél, a levélben és a köszönőoldalon, Apple Pay igazoló fájl | 11-16/17, 1.0.57–1.0.68 | K-K |
+| 34b | GLS-címke adott napra (MyGLS „felvétel dátuma”): a rendelésnél és a tömeges címkénél választható nap, ma + 30 napig | 12-09, 1.0.84 | K |
 
 ## D) Webshop – egyedi kérések a felületen
 

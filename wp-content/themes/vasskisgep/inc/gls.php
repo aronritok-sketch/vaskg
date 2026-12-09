@@ -38,6 +38,9 @@ class Gls {
         add_filter('handle_bulk_actions-woocommerce_page_wc-orders', [$this, 'handle_bulk'], 10, 3);
         add_filter('handle_bulk_actions-edit-shop_order', [$this, 'handle_bulk'], 10, 3);
         add_action('admin_notices', [$this, 'notices']);
+        // Tömeges címkénél is választható a címke napja (a rendeléslista szűrői mellett).
+        add_action('woocommerce_order_list_table_extra_tablenav', function($type, $which){ if ($type === 'shop_order') $this->bulk_date_field($which); }, 20, 2);
+        add_action('manage_posts_extra_tablenav', function($which){ if (($GLOBALS['typenow'] ?? '') === 'shop_order') $this->bulk_date_field($which); }, 20);
         add_action('init', [$this, 'schedule']);
         add_action(self::CRON, [__CLASS__, 'track']);
     }
@@ -219,7 +222,27 @@ class Gls {
             // Utánvét: alapból a fizetési mód szerint; a címkénél kikapcsolható (Dávid, 2026-11-13: utánvéttel rendelt,
             // de előre kifizetett rendelés).
             'cod' => array_key_exists('cod', $opt) ? (bool)$opt['cod'] : null,
+            // A címke napja (MyGLS „Felvétel dátuma”, PickupDate; Dávid, 2026-12-08): üres = ma.
+            'date' => self::pickup_date($opt['date'] ?? ''),
         ];
+    }
+
+    /** Érvényes felvételi nap (É-H-N, ma és a következő 30 nap között), különben üres (= ma). */
+    static function pickup_date($raw){
+        $raw = is_string($raw) ? trim($raw) : '';
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) return '';
+        $tz = new \DateTimeZone('Europe/Budapest');
+        $d = \DateTime::createFromFormat('!Y-m-d', $raw, $tz);
+        if (!$d || $d->format('Y-m-d') !== $raw) return '';
+        $today = new \DateTime('today', $tz);
+        if ($d <= $today || $d > (clone $today)->modify('+30 days')) return '';
+        return $raw;
+    }
+
+    /** A WCF dátumformátuma (déli 12 óra budapesti idő szerint, hogy az időzóna ne csússzon át másik napra). */
+    private static function wcf_date($ymd){
+        $d = new \DateTime($ymd.' 12:00:00', new \DateTimeZone('Europe/Budapest'));
+        return '/Date('.($d->getTimestamp() * 1000).')/';
     }
 
     private static function parcel(\WC_Order $order, $opt = []){
@@ -248,6 +271,7 @@ class Gls {
             'DeliveryAddress' => self::address($ship),
             'ServiceList' => [],
         ];
+        if ($opt['date'] !== '') $p['PickupDate'] = self::wcf_date($opt['date']);
         $cod = $opt['cod'];
         if ($cod === null){
             $cod = self::default_cod($order);
@@ -375,7 +399,8 @@ class Gls {
                 foreach($got as $order_id => $g){
                     $order = $new[$order_id];
                     self::store($order, $g['ids'], $g['numbers'], $printed);
-                    $order->add_order_note('GLS-címke elkészült ('.count($g['ids']).' csomag; csomagszám: '.implode(', ', $g['numbers']).').');
+                    $day = self::options($opts[$order_id] ?? [])['date'];
+                    $order->add_order_note('GLS-címke elkészült ('.count($g['ids']).' csomag; csomagszám: '.implode(', ', $g['numbers']).($day !== '' ? '; felvétel napja: '.str_replace('-', '.', $day).'.' : '').').');
                     $ids[$order_id] = $g['ids'];
                 }
             }
@@ -479,9 +504,11 @@ class Gls {
             $o = self::options();
             echo '<p><label for="vk-gls-count">Dobozok száma:</label> <input type="number" id="vk-gls-count" min="1" max="20" value="1" style="width:4.5em"></p>';
             echo '<p><label><input type="checkbox" id="vk-gls-email"'.checked($o['email'], true, false).'> E-mail értesítés a vásárlónak</label><br><label><input type="checkbox" id="vk-gls-sms"'.checked($o['sms'], true, false).'> SMS értesítés a vásárlónak</label></p>';
+            $today = (new \DateTime('today', new \DateTimeZone('Europe/Budapest')));
+            echo '<p><label for="vk-gls-date">A címke napja (felvétel):</label><br><input type="date" id="vk-gls-date" value="'.esc_attr($today->format('Y-m-d')).'" min="'.esc_attr($today->format('Y-m-d')).'" max="'.esc_attr((clone $today)->modify('+30 days')->format('Y-m-d')).'"><br><span class="description">Későbbi napot választva a címke arra a napra szól, a futár akkor veszi fel a csomagot.</span></p>';
             $cod = self::default_cod($order);
             echo '<p><label><input type="checkbox" id="vk-gls-cod"'.checked($cod, true, false).'> Utánvét ('.esc_html(wp_strip_all_tags(wc_price($order->get_total()))).')</label><br><span class="description">'.($order->get_payment_method() === 'cod' ? 'Ha a vásárló előre fizetett, vedd ki a pipát.' : 'A rendelés nem utánvétes; pipáld be, ha a futár szedje be az összeget.').'</span></p>';
-            $js = "var g=function(i){return document.getElementById(i)};var n=parseInt(g('vk-gls-count').value,10)||1;this.href=this.href.replace(/&(count|email|sms|cod)=[^&]*/g,'')+'&count='+Math.max(1,Math.min(20,n))+'&email='+(g('vk-gls-email').checked?1:0)+'&sms='+(g('vk-gls-sms').checked?1:0)+'&cod='+(g('vk-gls-cod').checked?1:0);";
+            $js = "var g=function(i){return document.getElementById(i)};var n=parseInt(g('vk-gls-count').value,10)||1;this.href=this.href.replace(/&(count|email|sms|cod|date)=[^&]*/g,'')+'&count='+Math.max(1,Math.min(20,n))+'&email='+(g('vk-gls-email').checked?1:0)+'&sms='+(g('vk-gls-sms').checked?1:0)+'&cod='+(g('vk-gls-cod').checked?1:0)+'&date='+encodeURIComponent(g('vk-gls-date').value||'');";
             echo '<p><a class="button button-primary" target="_blank" href="'.esc_url($label_url).'" onclick="'.esc_attr($js).'">GLS-címke készítése</a></p>';
             if ($order->get_payment_method() === 'cod'){
                 $inv = self::invoice_number($order);
@@ -496,7 +523,7 @@ class Gls {
         if (!current_user_can('edit_shop_orders') || !check_admin_referer('vk_gls_label_'.$id)) wp_die('', '', [ 'response' => 403 ]);
         $order = wc_get_order($id);
         if (!$order) wp_die('Nincs ilyen rendelés.');
-        $res = self::labels([ $order ], [ $order->get_id() => [ 'count' => (int)($_GET['count'] ?? 1), 'email' => !empty($_GET['email']), 'sms' => !empty($_GET['sms']), 'cod' => isset($_GET['cod']) ? !empty($_GET['cod']) : null ] ]);
+        $res = self::labels([ $order ], [ $order->get_id() => [ 'count' => (int)($_GET['count'] ?? 1), 'email' => !empty($_GET['email']), 'sms' => !empty($_GET['sms']), 'cod' => isset($_GET['cod']) ? !empty($_GET['cod']) : null, 'date' => sanitize_text_field(wp_unslash($_GET['date'] ?? '')) ] ]);
         if (is_wp_error($res)) wp_die('<p>'.esc_html($res->get_error_message()).'</p><p><a href="javascript:history.back()">Vissza</a></p>', 'GLS-címke', [ 'response' => 200 ]);
         self::send_pdf($res['pdf'], 'gls-'.$order->get_order_number().'.pdf');
     }
@@ -544,10 +571,20 @@ class Gls {
         return $actions;
     }
 
+    function bulk_date_field($which){
+        if ($which !== 'top' || !self::ready()) return;
+        $today = new \DateTime('today', new \DateTimeZone('Europe/Budapest'));
+        echo '<div class="alignleft actions vk-gls-bulk-date"><label for="vk-gls-bulk-date" title="A „GLS-címke készítése / nyomtatása” csoportművelet erre a napra kéri a címkéket.">GLS-címke napja:</label> '
+            .'<input type="date" id="vk-gls-bulk-date" name="vk_gls_date" value="'.esc_attr($today->format('Y-m-d')).'" min="'.esc_attr($today->format('Y-m-d')).'" max="'.esc_attr((clone $today)->modify('+30 days')->format('Y-m-d')).'"></div>';
+    }
+
     function handle_bulk($redirect, $action, $ids){
         if ($action !== 'vk_gls_labels' || !current_user_can('edit_shop_orders')) return $redirect;
         $orders = array_filter(array_map('wc_get_order', array_map('intval', (array)$ids)));
-        $res = self::labels($orders);
+        $date = self::pickup_date(sanitize_text_field(wp_unslash($_REQUEST['vk_gls_date'] ?? '')));
+        $opts = [];
+        if ($date !== '') foreach($orders as $o) $opts[$o->get_id()] = [ 'date' => $date ];
+        $res = self::labels($orders, $opts);
         if (is_wp_error($res)){
             set_transient('vk_gls_notice_'.get_current_user_id(), 'GLS: '.$res->get_error_message(), 120);
             return $redirect;
